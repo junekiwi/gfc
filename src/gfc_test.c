@@ -1,9 +1,22 @@
 #include <gfc/gfc.h>
+#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 
+// Internal functions, exposed here to check them against published vectors.
+void speck_expand(const uint32_t K[4], uint32_t S[27]);
+void speck_encrypt(const uint32_t pt[2], uint32_t ct[2], const uint32_t K[27]);
+
+#define CHECK(cond)                                                            \
+  do {                                                                         \
+    if (!(cond)) {                                                             \
+      printf("%s:%d: check failed: %s\n", __FILE__, __LINE__, #cond);          \
+      exit(1);                                                                 \
+    }                                                                          \
+  } while (0)
+
 void test_range(uint64_t range, uint64_t rounds) {
-  uint64_t *counts = calloc(range, sizeof(uint64_t));
+  uint64_t *counts = calloc(range + 1, sizeof(uint64_t));
   if (counts == NULL) {
     exit(1);
   }
@@ -12,14 +25,14 @@ void test_range(uint64_t range, uint64_t rounds) {
     uint64_t enc = gfc_encrypt(gfc, i);
     uint64_t dec = gfc_decrypt(gfc, enc);
     if (dec != i) {
-      printf("dec[%llu] = %llu\n", i, dec);
+      printf("dec[%" PRIu64 "] = %" PRIu64 "\n", i, dec);
       exit(1);
     }
     counts[enc]++;
   }
   for (uint64_t i = 0; i < range; i++) {
     if (counts[i] != 1) {
-      printf("counts[%llu] = %llu\n", i, counts[i]);
+      printf("counts[%" PRIu64 "] = %" PRIu64 "\n", i, counts[i]);
       exit(1);
     }
   }
@@ -27,7 +40,91 @@ void test_range(uint64_t range, uint64_t rounds) {
   free(counts);
 }
 
+// Speck64/128 test vector from the Speck paper
+// (https://eprint.iacr.org/2013/404).
+void test_speck_vector(void) {
+  const uint32_t key[4] = {0x03020100, 0x0b0a0908, 0x13121110, 0x1b1a1918};
+  const uint32_t pt[2] = {0x7475432d, 0x3b726574};
+  uint32_t exp[27];
+  uint32_t ct[2];
+  speck_expand(key, exp);
+  speck_encrypt(pt, ct, exp);
+  CHECK(ct[0] == 0x454e028b);
+  CHECK(ct[1] == 0x8c6fa548);
+}
+
+// These must never change: users rely on a (range, rounds, seed) triple always
+// giving the same permutation, whatever the compiler, flags, or architecture.
+void test_known_answers(void) {
+  const struct {
+    uint64_t range, rounds, seed;
+    uint64_t in[4], out[4];
+  } vectors[] = {
+      {10, 6, 1, {0, 1, 5, 9}, {1, 7, 4, 9}},
+      {10, 1, 0, {0, 1, 5, 9}, {0, 1, 4, 8}},
+      {1000, 3, 7, {0, 1, 500, 999}, {315, 822, 851, 419}},
+      {1000003,
+       6,
+       42,
+       {0, 1, 500001, 1000002},
+       {889943, 492907, 545812, 300448}},
+      {1048576, 8, 7, {0, 1, 524288, 1048575}, {235544, 473915, 269945, 82575}},
+      {1000000007,
+       6,
+       0xdeadbeefcafebabe,
+       {0, 1, 500000003, 1000000006},
+       {553073139, 308730037, 95473699, 801557730}},
+      {1000000000000,
+       10,
+       42,
+       {0, 1, 500000000000, 999999999999},
+       {594356136099, 163058573437, 74421402632, 355163292529}},
+      {1000000000000000000,
+       6,
+       42,
+       {0, 1, 500000000000000000, 999999999999999999},
+       {666992127046500639, 633116273882387081, 662871524785150783,
+        969263539228674822}},
+      {UINT64_MAX,
+       6,
+       2021,
+       {0, 1, 9223372036854775807, UINT64_MAX - 1},
+       {2877530710088213306, 16565805479418944180U, 792340170136848762,
+        4687179331345586395}},
+  };
+  for (size_t i = 0; i < sizeof(vectors) / sizeof(vectors[0]); i++) {
+    GFC *gfc = gfc_init(vectors[i].range, vectors[i].rounds, vectors[i].seed);
+    CHECK(gfc != NULL);
+    for (size_t j = 0; j < 4; j++) {
+      CHECK(gfc_encrypt(gfc, vectors[i].in[j]) == vectors[i].out[j]);
+      CHECK(gfc_decrypt(gfc, vectors[i].out[j]) == vectors[i].in[j]);
+    }
+    gfc_destroy(gfc);
+  }
+}
+
+// Different seeds, including ones differing only in their upper half, must give
+// different permutations.
+void test_seeds(void) {
+  enum { SEEDS = 256 };
+  uint64_t first[2 * SEEDS][2];
+  for (uint64_t i = 0; i < 2 * SEEDS; i++) {
+    const uint64_t seed = i < SEEDS ? i : (i - SEEDS + 1) << 32;
+    GFC *gfc = gfc_init(1000000000000, 6, seed);
+    CHECK(gfc != NULL);
+    first[i][0] = gfc_encrypt(gfc, 0);
+    first[i][1] = gfc_encrypt(gfc, 1);
+    gfc_destroy(gfc);
+    for (uint64_t j = 0; j < i; j++) {
+      CHECK(first[i][0] != first[j][0] || first[i][1] != first[j][1]);
+    }
+  }
+}
+
 int main() {
+  test_speck_vector();
+  test_known_answers();
+  test_seeds();
   test_range(0, 0);
   test_range(0, 1);
   test_range(1, 0);

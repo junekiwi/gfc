@@ -21,6 +21,21 @@ def test_gfc():
         perm[2 ** 16]
 
 
+def test_known_answers():
+    # Must match the C test vectors, see src/gfc_test.c.
+    perm = Permutation(1000003, 6, 42)
+    assert [perm[i] for i in range(4)] == [889943, 492907, 761116, 908715]
+    perm = Permutation(2 ** 64 - 1, 6, 2021)
+    assert perm[0] == 2877530710088213306
+    assert perm.inv(2877530710088213306) == 0
+
+
+def test_seeds():
+    seeds = list(range(256)) + [i << 32 for i in range(1, 256)]
+    perms = {tuple(Permutation(10 ** 12, 6, s)[i] for i in range(2)) for s in seeds}
+    assert len(perms) == len(seeds)
+
+
 def test_pickle():
     perm1 = Permutation(2 ** 64 - 1, 6, 2021)
     perm2 = pickle.loads(pickle.dumps(perm1))

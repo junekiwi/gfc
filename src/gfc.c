@@ -45,10 +45,13 @@ void speck_encrypt(SPECK_TYPE const pt[2], SPECK_TYPE ct[2],
 
 // This is the random function F_j(R) in the paper.
 uint64_t F(const GFC *gfc, const uint64_t j, const uint64_t R) {
-  uint64_t enc;
   const uint32_t *key = gfc->speck_exp + (j - 1) * SPECK_ROUNDS;
-  speck_encrypt((const uint32_t *)&R, (uint32_t *)&enc, key);
-  return enc;
+  // Split and join the words by value instead of casting between uint64_t* and
+  // uint32_t*: the latter violates strict aliasing and depends on endianness.
+  const uint32_t pt[2] = {(uint32_t)R, (uint32_t)(R >> 32)};
+  uint32_t ct[2];
+  speck_encrypt(pt, ct, key);
+  return ((uint64_t)ct[1] << 32) | ct[0];
 }
 
 // This is the function fe[r,a,b]_K(m) in the paper.
@@ -120,8 +123,9 @@ GFC *gfc_init(uint64_t range, uint64_t rounds, uint64_t seed) {
   // Precompute the speck round keys
   gfc->speck_exp = calloc(gfc->r * SPECK_ROUNDS, sizeof(uint32_t));
   for (uint64_t i = 0; i < gfc->r; i++) {
-    const uint64_t key[2] = {seed, i};
-    speck_expand((const uint32_t *)key, gfc->speck_exp + i * SPECK_ROUNDS);
+    const uint32_t key[SPECK_KEY_LEN] = {(uint32_t)seed, (uint32_t)(seed >> 32),
+                                         (uint32_t)i, (uint32_t)(i >> 32)};
+    speck_expand(key, gfc->speck_exp + i * SPECK_ROUNDS);
   }
   return gfc;
 }
