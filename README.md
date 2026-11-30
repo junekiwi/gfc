@@ -21,6 +21,9 @@ uint64_t gfc_decrypt(const GFC* gfc, uint64_t m);
 uint64_t gfc_encrypt(const GFC* gfc, uint64_t m);
 ```
 
+`gfc_init` returns `NULL` if `rounds > GFC_MAX_ROUNDS`, or if memory cannot be allocated.  
+`gfc_encrypt` and `gfc_decrypt` return `GFC_INVALID` if `m >= range`.
+
 #### Example
 
 ```c

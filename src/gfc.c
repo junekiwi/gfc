@@ -122,6 +122,10 @@ static uint64_t ceil_sqrt(uint64_t n) {
 }
 
 GFC *gfc_init(uint64_t range, uint64_t rounds, uint64_t seed) {
+  // This also ensures that the size of the round keys does not overflow.
+  if (rounds > GFC_MAX_ROUNDS) {
+    return NULL;
+  }
   GFC *gfc = calloc(1, sizeof(GFC));
   if (gfc == NULL) {
     return NULL;
@@ -133,7 +137,13 @@ GFC *gfc_init(uint64_t range, uint64_t rounds, uint64_t seed) {
   gfc->a = ceil_sqrt(range);
   gfc->b = gfc->a;
   // Precompute the speck round keys
-  gfc->speck_exp = calloc(gfc->r * SPECK_ROUNDS, sizeof(uint32_t));
+  // (at least one, as calloc(0, ...) is allowed to return NULL)
+  gfc->speck_exp =
+      calloc((rounds > 0 ? rounds : 1) * SPECK_ROUNDS, sizeof(uint32_t));
+  if (gfc->speck_exp == NULL) {
+    free(gfc);
+    return NULL;
+  }
   for (uint64_t i = 0; i < gfc->r; i++) {
     const uint32_t key[SPECK_KEY_LEN] = {(uint32_t)seed, (uint32_t)(seed >> 32),
                                          (uint32_t)i, (uint32_t)(i >> 32)};
@@ -143,12 +153,19 @@ GFC *gfc_init(uint64_t range, uint64_t rounds, uint64_t seed) {
 }
 
 void gfc_destroy(GFC *gfc) {
+  if (gfc == NULL) {
+    return;
+  }
   free(gfc->speck_exp);
   free(gfc);
 }
 
 // This is the function Fe^-1[r,a,b]_K(m) in the paper.
 uint64_t gfc_decrypt(const GFC *gfc, const uint64_t m) {
+  // Out of range inputs may never cycle back into the range.
+  if (m >= gfc->M) {
+    return GFC_INVALID;
+  }
   uint64_t c = fe_inv(gfc, m);
   while (c >= gfc->M) {
     c = fe_inv(gfc, c);
@@ -158,6 +175,10 @@ uint64_t gfc_decrypt(const GFC *gfc, const uint64_t m) {
 
 // This is the function Fe[r,a,b]_K(m) in the paper.
 uint64_t gfc_encrypt(const GFC *gfc, const uint64_t m) {
+  // Out of range inputs may never cycle back into the range.
+  if (m >= gfc->M) {
+    return GFC_INVALID;
+  }
   uint64_t c = fe(gfc, m);
   while (c >= gfc->M) {
     c = fe(gfc, c);

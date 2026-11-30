@@ -176,12 +176,42 @@ void test_round_overflow(void) {
   gfc_destroy(gfc);
 }
 
+void test_invalid_rounds(void) {
+  CHECK(gfc_init(10, GFC_MAX_ROUNDS + 1, 1) == NULL);
+  // rounds * 27 (the number of round keys) overflows to 2.
+  CHECK(gfc_init(10, 683212743470724134, 1) == NULL);
+  CHECK(gfc_init(10, UINT64_MAX, 1) == NULL);
+  GFC *gfc = gfc_init(10, GFC_MAX_ROUNDS, 1);
+  CHECK(gfc != NULL);
+  CHECK(gfc_decrypt(gfc, gfc_encrypt(gfc, 5)) == 5);
+  gfc_destroy(gfc);
+}
+
+void test_out_of_range(void) {
+  const uint64_t ranges[] = {0, 1, 2, 3, 10, 1000003, UINT64_MAX};
+  for (size_t i = 0; i < sizeof(ranges) / sizeof(ranges[0]); i++) {
+    // With range = 2 and m = 2, seed 3 used to loop forever.
+    for (uint64_t seed = 0; seed < 8; seed++) {
+      GFC *gfc = gfc_init(ranges[i], 6, seed);
+      CHECK(gfc != NULL);
+      CHECK(gfc_encrypt(gfc, ranges[i]) == GFC_INVALID);
+      CHECK(gfc_decrypt(gfc, ranges[i]) == GFC_INVALID);
+      CHECK(gfc_encrypt(gfc, UINT64_MAX) == GFC_INVALID);
+      CHECK(gfc_decrypt(gfc, UINT64_MAX) == GFC_INVALID);
+      gfc_destroy(gfc);
+    }
+  }
+}
+
 int main() {
   test_speck_vector();
   test_known_answers();
   test_seeds();
   test_large_ranges();
   test_round_overflow();
+  test_invalid_rounds();
+  test_out_of_range();
+  gfc_destroy(NULL);
   for (uint64_t range = 1; range <= 300; range++) {
     for (uint64_t rounds = 0; rounds <= 8; rounds++) {
       test_range(range, rounds);

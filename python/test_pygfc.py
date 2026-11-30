@@ -57,6 +57,65 @@ def test_ranges_above_ssize_t():
     assert len(Permutation(sys.maxsize, 6, 1)) == sys.maxsize
 
 
+@pytest.mark.parametrize(
+    "args, error",
+    [
+        ((), TypeError),
+        ((10,), TypeError),
+        (("10", 6, 42), TypeError),
+        ((-1, 6, 42), OverflowError),
+        ((2 ** 64, 6, 42), OverflowError),
+        ((10, -1, 42), OverflowError),
+        ((10, 6, 2 ** 64), OverflowError),
+        ((10, 2 ** 16 + 1, 42), ValueError),
+        # rounds * 27 (the number of round keys) overflows to 2.
+        ((10, 683212743470724134, 42), ValueError),
+        ((10, 2 ** 64 - 1, 42), ValueError),
+    ],
+)
+def test_invalid_arguments(args, error):
+    # These used to crash the interpreter.
+    with pytest.raises(error):
+        Permutation(*args)
+
+
+@pytest.mark.parametrize("range_", [0, 1, 10, 2 ** 63, 2 ** 64 - 1])
+def test_invalid_indices(range_):
+    perm = Permutation(range_, 6, 42)
+    for i in [-(2 ** 64), -2, -1, range_, 2 ** 64 - 1, 2 ** 64, 2 ** 100]:
+        with pytest.raises(IndexError):
+            perm[i]
+        with pytest.raises(IndexError):
+            perm.inv(i)
+    for i in [1.0, "1", None, slice(0, 1)]:
+        with pytest.raises(TypeError):
+            perm[i]
+        with pytest.raises(TypeError):
+            perm.inv(i)
+
+
+def test_uninitialized():
+    perm = Permutation.__new__(Permutation)
+    assert len(perm) == 0
+    assert list(perm) == []
+    with pytest.raises(IndexError):
+        perm[0]
+    with pytest.raises(IndexError):
+        perm.inv(0)
+
+
+def test_reinit():
+    perm = Permutation(10, 6, 1)
+    perm.__init__(1000003, 6, 42)
+    expected = [889943, 492907, 761116, 908715]
+    assert [perm[i] for i in range(4)] == expected
+    # A failed re-initialization leaves the permutation untouched.
+    with pytest.raises(ValueError):
+        perm.__init__(10, 2 ** 32, 1)
+    assert len(perm) == 1000003
+    assert [perm[i] for i in range(4)] == expected
+
+
 def test_pickle():
     perm1 = Permutation(2 ** 64 - 1, 6, 2021)
     perm2 = pickle.loads(pickle.dumps(perm1))
