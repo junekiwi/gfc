@@ -121,10 +121,72 @@ void test_seeds(void) {
   }
 }
 
+// Check a sample of a range too large to be tested exhaustively.
+void test_large_range(uint64_t range, uint64_t seed) {
+  enum { SAMPLES = 1000 };
+  GFC *gfc = gfc_init(range, 6, seed);
+  CHECK(gfc != NULL);
+  // a = b = ceil(sqrt(range)); a * b overflows when a = 2^32.
+  CHECK(gfc->a == gfc->b);
+  CHECK((gfc->a - 1) * (gfc->a - 1) < range);
+  CHECK(gfc->a == UINT64_C(1) << 32 || gfc->a * gfc->a >= range);
+  for (uint64_t i = 0; i < SAMPLES; i++) {
+    const uint64_t in[3] = {i, range - 1 - i, i * (range / SAMPLES)};
+    for (int j = 0; j < 3; j++) {
+      const uint64_t enc = gfc_encrypt(gfc, in[j]);
+      CHECK(enc < range);
+      CHECK(gfc_decrypt(gfc, enc) == in[j]);
+    }
+  }
+  gfc_destroy(gfc);
+}
+
+void test_large_ranges(void) {
+  const uint64_t k = UINT32_MAX;
+  const uint64_t ranges[] = {
+      (UINT64_C(1) << 52) - 1,
+      UINT64_C(1) << 52,
+      (UINT64_C(1) << 52) + 1,
+      (UINT64_C(1) << 53) + 1,
+      1000000000000000000,
+      10000000000000000000U,
+      k * k - 1,
+      k * k,
+      k * k + 1,
+      k * k + 2 * k,
+      UINT64_MAX - 1,
+      UINT64_MAX,
+  };
+  for (size_t i = 0; i < sizeof(ranges) / sizeof(ranges[0]); i++) {
+    for (uint64_t seed = 0; seed < 8; seed++) {
+      test_large_range(ranges[i], seed);
+    }
+  }
+}
+
+// These inputs used to collide because L + F overflowed in the first round.
+void test_round_overflow(void) {
+  const uint64_t x = 4547599836270597839;
+  const uint64_t y = 4547599835703138110;
+  GFC *gfc = gfc_init(10000000000000000000U, 6, 1);
+  CHECK(gfc != NULL);
+  CHECK(gfc_encrypt(gfc, x) != gfc_encrypt(gfc, y));
+  CHECK(gfc_decrypt(gfc, gfc_encrypt(gfc, x)) == x);
+  CHECK(gfc_decrypt(gfc, gfc_encrypt(gfc, y)) == y);
+  gfc_destroy(gfc);
+}
+
 int main() {
   test_speck_vector();
   test_known_answers();
   test_seeds();
+  test_large_ranges();
+  test_round_overflow();
+  for (uint64_t range = 1; range <= 300; range++) {
+    for (uint64_t rounds = 0; rounds <= 8; rounds++) {
+      test_range(range, rounds);
+    }
+  }
   test_range(0, 0);
   test_range(0, 1);
   test_range(1, 0);

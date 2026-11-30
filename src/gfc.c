@@ -1,5 +1,4 @@
 #include <gfc/gfc.h>
-#include <math.h>
 #include <stdlib.h>
 
 // The speck code is a cut down version of https://github.com/madmo/speck,
@@ -63,10 +62,11 @@ uint64_t fe(const GFC *gfc, const uint64_t m) {
 
   for (uint64_t j = 1; j <= gfc->r; j++) {
     // j & 1 is true if j is odd
+    // F is reduced first as L + F could overflow, which is not invertible.
     if (j & 1) {
-      tmp = (L + F(gfc, j, R)) % gfc->a;
+      tmp = (L + F(gfc, j, R) % gfc->a) % gfc->a;
     } else {
-      tmp = (L + F(gfc, j, R)) % gfc->b;
+      tmp = (L + F(gfc, j, R) % gfc->b) % gfc->b;
     }
     L = R;
     R = tmp;
@@ -108,6 +108,19 @@ uint64_t fe_inv(const GFC *gfc, const uint64_t m) {
   return gfc->a * R + L;
 }
 
+// Smallest x such that x * x >= n. This is computed with integers only as
+// doubles cannot represent every n above 2^53.
+static uint64_t ceil_sqrt(uint64_t n) {
+  uint64_t x = 0; // floor(sqrt(n)), at most 2^32 - 1
+  for (uint64_t bit = UINT64_C(1) << 31; bit != 0; bit >>= 1) {
+    const uint64_t y = x | bit;
+    if (y * y <= n) {
+      x = y;
+    }
+  }
+  return x * x < n ? x + 1 : x;
+}
+
 GFC *gfc_init(uint64_t range, uint64_t rounds, uint64_t seed) {
   GFC *gfc = calloc(1, sizeof(GFC));
   if (gfc == NULL) {
@@ -117,9 +130,8 @@ GFC *gfc_init(uint64_t range, uint64_t rounds, uint64_t seed) {
   gfc->r = rounds;
   // Compute the constants a and b such that ab >= range,
   // according to the method of Section 6.
-  const double tmp = ceil(sqrt((double)range));
-  gfc->a = (uint64_t)tmp;
-  gfc->b = (uint64_t)tmp;
+  gfc->a = ceil_sqrt(range);
+  gfc->b = gfc->a;
   // Precompute the speck round keys
   gfc->speck_exp = calloc(gfc->r * SPECK_ROUNDS, sizeof(uint32_t));
   for (uint64_t i = 0; i < gfc->r; i++) {
