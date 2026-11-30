@@ -8,7 +8,9 @@ project(
 option(WITH_SANITIZER "Enable compiler sanitizers" OFF)
 
 if(WITH_SANITIZER)
-  set(SANITIZER_FLAGS "-fsanitize=address -fsanitize=undefined")
+  set(SANITIZER_FLAGS
+      "-fsanitize=address -fsanitize=undefined -fno-sanitize-recover=all"
+  )
   set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} ${SANITIZER_FLAGS}")
 endif()
 
