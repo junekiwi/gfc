@@ -1,5 +1,7 @@
 # distutils: sources = src/gfc.c
 # distutils: include_dirs = include/
+import sys
+
 from libc.stdint cimport uint64_t
 
 
@@ -34,16 +36,27 @@ cdef class Permutation:
     def __setstate__(self, state):
         self.__init__(*state)
 
-    def __getitem__(self, uint64_t i):
-        if i >= self.range:
+    # The index is deliberately untyped: Cython converts typed integer indices
+    # to Py_ssize_t, which cannot hold values above 2^63 - 1.
+    def __getitem__(self, i):
+        cdef uint64_t m = i
+        if m >= self.range:
             raise IndexError
-        return gfc_encrypt(self.perm, i)
+        return gfc_encrypt(self.perm, m)
 
     def __iter__(self):
-        for i in range(len(self)):
-            yield self[i]
+        cdef uint64_t i = 0
+        while i < self.range:
+            yield gfc_encrypt(self.perm, i)
+            i += 1
+
+    def __bool__(self):
+        return self.range != 0
 
     def __len__(self):
+        # Same behavior as len(range(...)).
+        if self.range > <uint64_t>sys.maxsize:
+            raise OverflowError("range is too large for len()")
         return self.range
 
     cpdef uint64_t inv(self, uint64_t i):
