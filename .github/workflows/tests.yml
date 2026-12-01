@@ -61,7 +61,7 @@ jobs:
         with:
           platforms: all
       - name: Build wheels
-        uses: joerick/cibuildwheel@v3.3.1
+        uses: joerick/cibuildwheel@v4.3.5
         with:
           output-dir: dist
       - uses: dioptra-io/publish-python-action@v1
